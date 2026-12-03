@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
+import { registerRoutes } from './http/routes.js';
 import { PartyStore } from './party/store.js';
 import { RateLimiter } from './rateLimit.js';
 import { closeParty, registerSocketHandlers } from './realtime/socket.js';
@@ -18,6 +19,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const now = opts.now ?? Date.now;
   const store = new PartyStore();
   const joinLimiter = new RateLimiter(10, 60_000);
+  const searchLimiter = new RateLimiter(10, 60_000);
 
   const app = Fastify();
   const io = new Server(app.server, process.env.NODE_ENV === 'production'
@@ -30,10 +32,12 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     const party = store.create(now());
     return { code: party.code, hostToken: party.hostToken };
   });
+  registerRoutes(app, { store, provider: opts.provider, now, searchLimiter });
 
   const sweeper = setInterval(() => {
     for (const party of store.sweep(now())) closeParty(io, store, party);
     joinLimiter.prune(now());
+    searchLimiter.prune(now());
   }, SWEEP_EVERY_MS);
   sweeper.unref();
 
