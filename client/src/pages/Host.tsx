@@ -17,6 +17,7 @@ import { nextPlayerAction } from './hostSync';
 
 const REPORT_EVERY_MS = 5000;
 const RESEND_MS = 2000;
+const STALL_MS = 3000;
 
 function Notice({ text }: { text: string }) {
   return (
@@ -45,27 +46,17 @@ function HostParty({ urlCode, token }: { urlCode: string; token: string }) {
   if (state) codeRef.current = state.code;
   useFollowCode('host', urlCode, state?.code, (code) => storage.setHost(code, token));
 
-  const [started, setStarted] = useState(false);
   if (ended) return <Notice text="The party has ended." />;
   if (joinError === 'PARTY_NOT_FOUND') return <Notice text="This party has ended or no longer exists." />;
   if (joinError === 'FORBIDDEN') return <Notice text={`This device isn't the host of party ${codeRef.current}.`} />;
 
-  if (!started) {
-    return (
-      <main className="screen center">
-        <h1>YT Jam</h1>
-        <button className="primary big" onClick={() => setStarted(true)}>Start party</button>
-        <p className="muted">Make sure you're signed in to YouTube Premium in this browser for ad-free music.</p>
-        <p className="muted">Keep this page open and on screen while the party plays.</p>
-        {joinError === 'RATE_LIMITED' && <p role="alert" className="error">Too many tries — wait a minute, then refresh.</p>}
-      </main>
-    );
-  }
-  return <Stage state={state} connected={connected} token={token} />;
+  return <Stage state={state} connected={connected} token={token} rateLimited={joinError === 'RATE_LIMITED'} />;
 }
 
-/** The running party: mounted after "Start party", unmounted when it ends. */
-function Stage({ state, connected, token }: { state: PartyState | null; connected: boolean; token: string }) {
+/** The party screen; the start overlay covers it until the host taps "Start party". */
+function Stage({ state, connected, token, rateLimited }: { state: PartyState | null; connected: boolean; token: string; rateLimited: boolean }) {
+  const [started, setStarted] = useState(false);
+  const [stalled, setStalled] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const [player, setPlayer] = useState<Player | null>(null);
   const [playerFailed, setPlayerFailed] = useState(false);
@@ -102,7 +93,7 @@ function Stage({ state, connected, token }: { state: PartyState | null; connecte
     createPlayer(box.current!).then((p) => {
       if (!alive) return;
       current = p;
-      p.on('playing', () => { playingRef.current = true; reportPlayback(p, 'playing'); });
+      p.on('playing', () => { playingRef.current = true; setStalled(false); reportPlayback(p, 'playing'); });
       p.on('paused', () => { playingRef.current = false; reportPlayback(p, 'paused'); });
       p.on('ended', () => {
         playingRef.current = false;
@@ -130,8 +121,7 @@ function Stage({ state, connected, token }: { state: PartyState | null; connecte
     };
   }, []);
 
-  useEffect(() => {
-    if (!player || !state) return;
+  const sync = (player: Player, state: PartyState) => {
     const action = nextPlayerAction(loadedRef.current, state);
     if (action.kind === 'load') {
       const resumePaused = loadedRef.current === null && state.playback.state === 'paused';
@@ -144,7 +134,27 @@ function Stage({ state, connected, token }: { state: PartyState | null; connecte
       playingRef.current = false;
       player.pause();
     }
-  }, [player, state]);
+  };
+
+  useEffect(() => {
+    if (started && player && state) sync(player, state);
+  }, [started, player, state]);
+
+  // Phones may refuse to start audio on their own; point the host at the video, where a tap always works.
+  const nowId = state?.nowPlaying?.id;
+  const shouldPlay = started && !!player && state?.playback.state === 'playing';
+  useEffect(() => {
+    setStalled(false);
+    if (!shouldPlay) return;
+    const t = setTimeout(() => { if (!playingRef.current) setStalled(true); }, STALL_MS);
+    return () => clearTimeout(t);
+  }, [nowId, shouldPlay]);
+
+  // Load synchronously: mobile browsers only allow audio that starts inside the tap itself.
+  const start = () => {
+    if (player && state) sync(player, state);
+    setStarted(true);
+  };
 
   const rotate = async () => {
     if (!window.confirm('Make a new party code? The old code stops working for new guests.')) return;
@@ -158,9 +168,19 @@ function Stage({ state, connected, token }: { state: PartyState | null; connecte
 
   return (
     <main className="host">
+      {!started && (
+        <div className="start-overlay screen center">
+          <h1>YT Jam</h1>
+          <button className="primary big" disabled={!playerFailed && (!player || !state)} onClick={start}>Start party</button>
+          <p className="muted">Make sure you're signed in to YouTube Premium in this browser for ad-free music.</p>
+          <p className="muted">Keep this page open and on screen while the party plays.</p>
+          {rateLimited && <p role="alert" className="error">Too many tries — wait a minute, then refresh.</p>}
+        </div>
+      )}
       <div className="host-stage">
         {!connected && <p role="status" className="banner">Reconnecting…</p>}
-        <div className="player" hidden={!!state && !state.nowPlaying}><div ref={box} className="player-box" /></div>
+        <div className={state && !state.nowPlaying ? 'player idle' : 'player'}><div ref={box} className="player-box" /></div>
+        {stalled && <p role="status" className="banner">If the music doesn't start, tap the video.</p>}
         {playerFailed && <p role="alert" className="error">The YouTube player didn't load. Check your connection and refresh.</p>}
         {state ? <NowPlaying item={state.nowPlaying} playback={state.playback} serverNow={state.serverNow} /> : <p className="muted">Connecting…</p>}
         <div className="controls">

@@ -5,6 +5,7 @@ import {
   EV, HostJoinCmd, ItemCmd, JoinCmd, MoveCmd, PlaybackCmd, TrackErrorCmd, VideoCmd,
   type Ack, type ErrorCode, type VideoInfo,
 } from '@yt-jam/shared';
+import { clientIp } from '../clientIp.js';
 import { generateToken } from '../party/codes.js';
 import {
   addSong, advance, moveItem, playNext, removeItem, setPlayback, toState,
@@ -14,12 +15,17 @@ import type { PartyStore } from '../party/store.js';
 import type { RateLimiter } from '../rateLimit.js';
 import type { SearchProvider } from '../search/types.js';
 
+const MAX_QUEUE = 500;
+const MAX_GUESTS = 200;
+
 export interface SocketDeps {
   store: PartyStore;
   provider: SearchProvider;
   now: () => number;
   /** Counts failed join/hostJoin attempts per IP. */
   joinLimiter: RateLimiter;
+  /** Counts failed video lookups per IP; successful adds are unlimited. */
+  lookupLimiter: RateLimiter;
 }
 
 interface SocketData { partyId?: string; actor?: Actor }
@@ -36,23 +42,14 @@ export function closeParty(io: Server, store: PartyStore, party: Party): void {
   store.end(party);
 }
 
-function clientIp(socket: Socket): string {
-  if (process.env.TRUST_PROXY === '1') {
-    // Only the last hop was appended by our own proxy; earlier ones are client-controlled.
-    const lastHop = String(socket.handshake.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim();
-    if (lastHop) return lastHop;
-  }
-  return socket.handshake.address;
-}
-
 export function registerSocketHandlers(io: Server, deps: SocketDeps): void {
-  const { store, provider, now, joinLimiter } = deps;
+  const { store, provider, now, joinLimiter, lookupLimiter } = deps;
 
   const broadcast = (party: Party) => io.to(party.id).emit(EV.state, toState(party, now()));
 
   io.on('connection', (socket) => {
     const data = socket.data as SocketData;
-    const ip = clientIp(socket);
+    const ip = clientIp(socket.handshake.headers, socket.handshake.address);
 
     /** Registers an event; tolerates a missing payload or ack, and never lets a handler throw. */
     const on = (event: string, handler: (payload: unknown) => Reply | Promise<Reply>) => {
@@ -95,6 +92,7 @@ export function registerSocketHandlers(io: Server, deps: SocketDeps): void {
       if (guest) {
         guest.name = name;
       } else {
+        if (party.guests.size >= MAX_GUESTS) return fail('PARTY_FULL');
         guest = { id: randomUUID(), token: generateToken(), name };
         party.guests.set(guest.token, guest);
       }
@@ -137,14 +135,18 @@ export function registerSocketHandlers(io: Server, deps: SocketDeps): void {
 
     const insert = (event: string, op: typeof addSong) => {
       command(event, { schema: VideoCmd }, async ({ party, actor }, { videoId }) => {
+        if (party.queue.length >= MAX_QUEUE) return fail('QUEUE_FULL');
+        if (lookupLimiter.isLimited(ip, now())) return fail('RATE_LIMITED');
         let video: VideoInfo;
         try {
           video = await provider.getVideo(videoId);
         } catch {
+          lookupLimiter.record(ip, now());
           return fail('VIDEO_UNAVAILABLE');
         }
         // The party may have ended or expired while the video was resolving.
         if (!store.findById(party.id)) return fail('PARTY_NOT_FOUND');
+        if (party.queue.length >= MAX_QUEUE) return fail('QUEUE_FULL');
         op(party, video, actor, now());
         return { ok: true };
       });

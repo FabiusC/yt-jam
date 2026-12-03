@@ -24,6 +24,13 @@ describe('QueueList', () => {
     expect(button('Move down Song 3').disabled).toBe(true);
   });
 
+  test('Play next sends a queued song to the front', () => {
+    const { onMove } = setup();
+    expect(button('Play next: Song 1').disabled).toBe(true);
+    fireEvent.click(button('Play next: Song 3'));
+    expect(onMove).toHaveBeenCalledWith('item3', 0);
+  });
+
   test('clicking ▼ on row 0 calls onMove(id0, 1)', () => {
     const { onMove } = setup();
     fireEvent.click(button('Move down Song 1'));

@@ -71,6 +71,29 @@ describe('Host', () => {
     expect(emitAck).toHaveBeenCalledWith(EV.trackError, { itemId: 'item2', code: 150 });
   });
 
+  test('Start party loads the song inside the tap, so phones allow audio', async () => {
+    storage.setHost('AAAAAA', 'tok');
+    await renderHost();
+    // body hears the click after React's handler, before any promise or deferred effect can run
+    let loadsByEndOfTap = -1;
+    const probe = () => { loadsByEndOfTap = player.load.mock.calls.length; };
+    document.body.addEventListener('click', probe);
+    await start();
+    document.body.removeEventListener('click', probe);
+    expect(loadsByEndOfTap).toBe(1);
+  });
+
+  test('hints to tap the video when playback never starts', async () => {
+    vi.useFakeTimers();
+    storage.setHost('AAAAAA', 'tok');
+    await renderHost();
+    await start();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    screen.getByText("If the music doesn't start, tap the video.");
+    await act(async () => player.cbs.playing());
+    expect(screen.queryByText("If the music doesn't start, tap the video.")).toBeNull();
+  });
+
   test('resends a track end the server never answered', async () => {
     vi.useFakeTimers();
     storage.setHost('AAAAAA', 'tok');

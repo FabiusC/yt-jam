@@ -1,12 +1,16 @@
 import type { VideoInfo } from '@yt-jam/shared';
-import type { SearchProvider } from './types.js';
+import { SearchError, type SearchProvider } from './types.js';
+
+const UNAVAILABLE_TTL_MS = 10 * 60_000;
 
 interface Entry<T> { value: T; expiresAt: number }
 
-/** Remembers successful lookups to save YouTube quota. */
+/** Remembers lookups, including unplayable ids, to save YouTube quota. */
 export class CachedProvider implements SearchProvider {
   private readonly searches = new Map<string, Entry<VideoInfo[]>>();
   private readonly videos = new Map<string, Entry<VideoInfo>>();
+
+  private readonly unavailable = new Map<string, Entry<true>>();
 
   constructor(
     private readonly inner: SearchProvider,
@@ -28,7 +32,16 @@ export class CachedProvider implements SearchProvider {
   async getVideo(videoId: string): Promise<VideoInfo> {
     const hit = this.read(this.videos, videoId);
     if (hit) return hit;
-    const video = await this.inner.getVideo(videoId);
+    if (this.read(this.unavailable, videoId)) throw new SearchError('VIDEO_UNAVAILABLE');
+    let video: VideoInfo;
+    try {
+      video = await this.inner.getVideo(videoId);
+    } catch (err) {
+      if (err instanceof SearchError && err.code === 'VIDEO_UNAVAILABLE') {
+        this.write(this.unavailable, videoId, true, UNAVAILABLE_TTL_MS);
+      }
+      throw err;
+    }
     this.write(this.videos, videoId, video);
     return video;
   }
@@ -41,7 +54,7 @@ export class CachedProvider implements SearchProvider {
     return undefined;
   }
 
-  private write<T>(map: Map<string, Entry<T>>, key: string, value: T): void {
-    map.set(key, { value, expiresAt: this.now() + this.ttlMs });
+  private write<T>(map: Map<string, Entry<T>>, key: string, value: T, ttlMs = this.ttlMs): void {
+    map.set(key, { value, expiresAt: this.now() + ttlMs });
   }
 }

@@ -84,11 +84,12 @@ function Jam({ urlCode, identity }: { urlCode: string; identity: Identity }) {
   if (joinError === 'PARTY_NOT_FOUND') {
     return <Message text={UNKNOWN_PARTY} />;
   }
+  const failed = state?.history.filter((i) => i.failed).slice(0, 3) ?? [];
   const slowDown = joinError === 'RATE_LIMITED' && <p role="alert" className="error">Too many tries — wait a minute.</p>;
   if (!state || !guestId) {
     return (
       <main className="screen center">
-        {slowDown || <p className="muted">Connecting…</p>}
+        {joinError === 'PARTY_FULL' ? <p role="alert" className="error">{errorMessage(joinError)}</p> : slowDown || <p className="muted">Connecting…</p>}
         <Link to="/">Back to home</Link>
       </main>
     );
@@ -100,6 +101,11 @@ function Jam({ urlCode, identity }: { urlCode: string; identity: Identity }) {
       {slowDown}
       <p className="muted small">Party {state.code} · you're {identityRef.current.name}</p>
       <NowPlaying item={state.nowPlaying} playback={state.playback} serverNow={state.serverNow} />
+      {failed.map((i) => (
+        <p key={i.id} className="muted small">
+          {i.addedById === guestId ? `Couldn't play your song: ${i.title}` : `Couldn't play: ${i.title} (added by ${i.addedByName})`}
+        </p>
+      ))}
       <h2>Up next</h2>
       <QueueList items={state.queue} myId={guestId} canRemoveAll={false} onMove={actions.onMove} onRemove={actions.onRemove} />
       <div className="dock">

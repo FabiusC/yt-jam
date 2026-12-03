@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 export type ErrorCode =
   | 'PARTY_NOT_FOUND' | 'NOT_FOUND' | 'FORBIDDEN' | 'INVALID'
-  | 'RATE_LIMITED' | 'VIDEO_UNAVAILABLE' | 'QUOTA_EXCEEDED';
+  | 'RATE_LIMITED' | 'VIDEO_UNAVAILABLE' | 'QUOTA_EXCEEDED'
+  | 'QUEUE_FULL' | 'PARTY_FULL';
 
 export type Ack<T = {}> = ({ ok: true } & T) | { ok: false; error: ErrorCode };
 

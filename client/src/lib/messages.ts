@@ -4,6 +4,8 @@ const MESSAGES: Record<string, string> = {
   RATE_LIMITED: 'Slow down a bit — try again in a minute.',
   NOT_FOUND: 'That song already moved or played.',
   PARTY_NOT_FOUND: "That party code doesn't exist or has ended. Ask the host for the new code.",
+  QUEUE_FULL: 'The queue is full — wait for a few songs to play.',
+  PARTY_FULL: 'This party is full.',
   FORBIDDEN: "You're not allowed to do that. Try refreshing the page.",
 };
 

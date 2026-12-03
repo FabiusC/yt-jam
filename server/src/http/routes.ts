@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { VideoInfo } from '@yt-jam/shared';
+import { clientIp } from '../clientIp.js';
 import type { PartyStore } from '../party/store.js';
 import type { RateLimiter } from '../rateLimit.js';
 import { parseVideoId } from '../search/parse.js';
@@ -14,10 +15,12 @@ export interface RouteDeps {
   now: () => number;
   /** Counts searches per party token. */
   searchLimiter: RateLimiter;
+  /** Counts searches per IP. */
+  searchIpLimiter: RateLimiter;
 }
 
 export function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
-  const { store, provider, now, searchLimiter } = deps;
+  const { store, provider, now, searchLimiter, searchIpLimiter } = deps;
 
   const isMember = (code: unknown, token: unknown): token is string => {
     if (typeof code !== 'string' || typeof token !== 'string') return false;
@@ -47,7 +50,11 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
     const q = typeof raw === 'string' ? raw.trim() : '';
     if (!q || q.length > MAX_QUERY) return reply.code(400).send({ error: 'INVALID' });
 
-    if (!searchLimiter.check(token, now())) return reply.code(429).send({ error: 'RATE_LIMITED' });
+    const ip = clientIp(request.headers, request.ip);
+    if (searchIpLimiter.isLimited(ip, now()) || !searchLimiter.check(token, now())) {
+      return reply.code(429).send({ error: 'RATE_LIMITED' });
+    }
+    searchIpLimiter.record(ip, now());
 
     try {
       return await lookUp(q);

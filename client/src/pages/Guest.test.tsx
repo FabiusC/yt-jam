@@ -53,6 +53,15 @@ describe('Guest', () => {
     expect(emitAck).toHaveBeenLastCalledWith(EV.move, { itemId: 'item3', toIndex: 0 });
   });
 
+  test('tells guests when a song could not be played', async () => {
+    emitAck.mockResolvedValue({ ...joined, state: state({ history: [{ ...item(4, 'g1'), failed: true }, { ...item(5, 'g2'), failed: true }, item(6)] }) });
+    storage.setGuest('AAAAAA', { token: 'tok', name: 'Ana' });
+    await renderGuest();
+    screen.getByText("Couldn't play your song: Song 4");
+    screen.getByText("Couldn't play: Song 5 (added by Beto)");
+    expect(screen.queryByText(/Couldn't play.*Song 6/)).toBeNull();
+  });
+
   test('auto-joins with stored token', async () => {
     storage.setGuest('AAAAAA', { token: 'tok', name: 'Ana' });
     await renderGuest();
