@@ -1,3 +1,4 @@
+import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
 import { registerRoutes } from './http/routes.js';
@@ -11,8 +12,8 @@ const SWEEP_EVERY_MS = 10 * 60_000;
 export interface AppOptions {
   provider: SearchProvider;
   now?: () => number;
-  /** Serve the built client (not implemented yet). */
-  serveClient?: boolean;
+  /** Absolute path of the built client; when set, the server serves it. */
+  clientDir?: string;
 }
 
 export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance; io: Server; store: PartyStore }> {
@@ -33,6 +34,15 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     return { code: party.code, hostToken: party.hostToken };
   });
   registerRoutes(app, { store, provider: opts.provider, now, searchLimiter });
+
+  if (opts.clientDir) {
+    await app.register(fastifyStatic, { root: opts.clientDir });
+    // Client-side routes (/host/:code, /j/:code) all load the same page.
+    app.setNotFoundHandler((request, reply) => {
+      const isPage = request.method === 'GET' && !/^\/(api|socket\.io)(\/|\?|$)/.test(request.url);
+      return isPage ? reply.sendFile('index.html') : reply.code(404).send({ error: 'NOT_FOUND' });
+    });
+  }
 
   const sweeper = setInterval(() => {
     for (const party of store.sweep(now())) closeParty(io, store, party);

@@ -20,6 +20,11 @@ function chooseProvider(): SearchProvider {
   return new CachedProvider(new YouTubeProvider(key));
 }
 
-const { app } = await buildApp({ provider: chooseProvider() });
+const clientDir = fileURLToPath(new URL('../../client/dist', import.meta.url));
+
+const { app } = await buildApp({
+  provider: chooseProvider(),
+  clientDir: existsSync(clientDir) ? clientDir : undefined,
+});
 const address = await app.listen({ port: Number(process.env.PORT || 3000), host: '0.0.0.0' });
 console.log(`YT Jam server listening on ${address}`);

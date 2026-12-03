@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: yt-jam
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: TRUST_PROXY
+        value: "1"
