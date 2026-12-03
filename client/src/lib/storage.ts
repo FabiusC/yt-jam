@@ -1,22 +1,24 @@
 export interface GuestCreds { token: string; name: string }
 
-// Fallback for browsers where localStorage throws (private mode, blocked site data).
+// Holds only what localStorage refused to save (private mode, blocked site data), for this tab.
 const memory = new Map<string, string>();
 
 function read(key: string): string | null {
+  const unsaved = memory.get(key);
+  if (unsaved !== undefined) return unsaved;
   try {
-    return localStorage.getItem(key) ?? memory.get(key) ?? null;
+    return localStorage.getItem(key);
   } catch {
-    return memory.get(key) ?? null;
+    return null;
   }
 }
 
 function write(key: string, value: string): void {
-  memory.set(key, value);
   try {
     localStorage.setItem(key, value);
+    memory.delete(key);
   } catch {
-    // kept in memory for this tab only
+    memory.set(key, value);
   }
 }
 

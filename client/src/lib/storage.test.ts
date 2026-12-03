@@ -26,3 +26,9 @@ describe('storage', () => {
     expect(storage.getGuest('DDDDDD')).toBeNull();
   });
 });
+
+test('credentials cleared from the browser stay cleared', () => {
+  storage.setHost('EEEEEE', 'h3');
+  localStorage.clear();
+  expect(storage.getHost('EEEEEE')).toBeNull();
+});

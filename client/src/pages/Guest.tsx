@@ -1,3 +1,115 @@
+import { useRef, useState, type FormEvent } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { EV, type ErrorCode, type PartyState } from '@yt-jam/shared';
+import NowPlaying from '../components/NowPlaying';
+import QueueList from '../components/QueueList';
+import SearchPanel from '../components/SearchPanel';
+import { useFollowCode } from '../hooks/useFollowCode';
+import { useParty } from '../hooks/useParty';
+import { useQueueActions } from '../hooks/useQueueActions';
+import { useToast } from '../hooks/useToast';
+import { errorMessage } from '../lib/messages';
+import { emitAck } from '../lib/socket';
+import { storage } from '../lib/storage';
+
+/** A guest has a token once the server has accepted them at least once. */
+interface Identity { name: string; token?: string }
+
+type Joined = { guestId: string; guestToken: string; name: string; state: PartyState };
+
+const UNKNOWN_PARTY = errorMessage('PARTY_NOT_FOUND');
+
 export default function Guest() {
-  return null;
+  const code = useParams().code!.toUpperCase();
+  const [identity, setIdentity] = useState<Identity | null>(() => storage.getGuest(code));
+  if (code.length !== 6) return <Message text={UNKNOWN_PARTY} />;
+  if (!identity) return <JoinForm code={code} onSubmit={(name) => setIdentity({ name })} />;
+  return <Jam urlCode={code} identity={identity} />;
+}
+
+function JoinForm({ code, onSubmit }: { code: string; onSubmit: (name: string) => void }) {
+  const [name, setName] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (name.trim()) onSubmit(name.trim());
+  };
+  return (
+    <main className="screen center">
+      <h1>Join party {code}</h1>
+      <form className="stack" onSubmit={submit}>
+        <label htmlFor="name">Your name</label>
+        <input id="name" value={name} maxLength={30} autoComplete="nickname" onChange={(e) => setName(e.target.value)} />
+        <button type="submit" className="primary" disabled={!name.trim()}>Join the jam</button>
+      </form>
+    </main>
+  );
+}
+
+function Message({ text }: { text: string }) {
+  return (
+    <main className="screen center">
+      <p>{text}</p>
+      <Link to="/">Back to home</Link>
+    </main>
+  );
+}
+
+function Jam({ urlCode, identity }: { urlCode: string; identity: Identity }) {
+  const codeRef = useRef(urlCode);
+  const identityRef = useRef(identity);
+  const [guestId, setGuestId] = useState('');
+  const [joinError, setJoinError] = useState<ErrorCode | null>(null);
+
+  const { state, ended, connected } = useParty(async () => {
+    const { name, token } = identityRef.current;
+    const res = await emitAck<Joined>(EV.join, { code: codeRef.current, name, guestToken: token });
+    setJoinError(res.ok ? null : res.error);
+    if (res.ok) {
+      identityRef.current = { name: res.name, token: res.guestToken };
+      storage.setGuest(res.state.code, { name: res.name, token: res.guestToken });
+      setGuestId(res.guestId);
+    }
+    return res;
+  });
+  if (state) codeRef.current = state.code;
+  useFollowCode('j', urlCode, state?.code, (code) => {
+    const { name, token } = identityRef.current;
+    if (token) storage.setGuest(code, { name, token });
+  });
+
+  const [toast, showToast] = useToast();
+  const actions = useQueueActions(showToast);
+
+  if (ended) return <Message text="The party has ended. Thanks for jamming!" />;
+  if (joinError === 'PARTY_NOT_FOUND') {
+    return <Message text={UNKNOWN_PARTY} />;
+  }
+  const slowDown = joinError === 'RATE_LIMITED' && <p role="alert" className="error">Too many tries — wait a minute.</p>;
+  if (!state || !guestId) {
+    return (
+      <main className="screen center">
+        {slowDown || <p className="muted">Connecting…</p>}
+        <Link to="/">Back to home</Link>
+      </main>
+    );
+  }
+
+  return (
+    <main className="screen guest">
+      {!connected && <p role="status" className="banner">Reconnecting…</p>}
+      {slowDown}
+      <p className="muted small">Party {state.code} · you're {identityRef.current.name}</p>
+      <NowPlaying item={state.nowPlaying} playback={state.playback} serverNow={state.serverNow} />
+      <h2>Up next</h2>
+      <QueueList items={state.queue} myId={guestId} canRemoveAll={false} onMove={actions.onMove} onRemove={actions.onRemove} />
+      <div className="dock">
+        <p role="status" className={toast ? 'toast' : 'toast hidden'}>{toast}</p>
+        <SearchPanel
+          authHeaders={{ 'x-party-code': state.code, 'x-token': identityRef.current.token! }}
+          onAdd={actions.add}
+          onPlayNext={actions.playNext}
+        />
+      </div>
+    </main>
+  );
 }
