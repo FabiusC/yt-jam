@@ -86,4 +86,16 @@ describe('useParty', () => {
     expect(rejoin).toHaveBeenCalledTimes(2);
     expect(result.current.state?.version).toBe(2);
   });
+
+  test('tries again later when rate limited', async () => {
+    vi.useFakeTimers();
+    const rejoin = vi.fn()
+      .mockResolvedValueOnce({ ok: false, error: 'RATE_LIMITED' })
+      .mockResolvedValue({ ok: true, state: state(2) });
+    renderHook(() => useParty(rejoin));
+    await act(async () => { await vi.advanceTimersByTimeAsync(14000); });
+    expect(rejoin).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(rejoin).toHaveBeenCalledTimes(2);
+  });
 });

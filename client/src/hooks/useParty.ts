@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { EV, type Ack, type PartyState } from '@yt-jam/shared';
+import { EV, type Ack, type ErrorCode, type PartyState } from '@yt-jam/shared';
 import { socket } from '../lib/socket';
 
-const RETRY_MS = 3000;
+// Failed joins worth repeating by themselves, and how long to wait first.
+const RETRY_MS: Partial<Record<ErrorCode, number>> = { INVALID: 3000, RATE_LIMITED: 15000 };
 
 export function applyState(current: PartyState | null, next: PartyState): PartyState {
   return current && next.version <= current.version ? current : next;
@@ -10,7 +11,7 @@ export function applyState(current: PartyState | null, next: PartyState): PartyS
 
 /**
  * Keeps a live copy of the party state. `rejoin` authenticates this socket; it runs
- * on mount, after every reconnect, and again if the server did not answer in time.
+ * on mount, after every reconnect, and again if the server did not answer in time or asked it to slow down.
  */
 export function useParty(rejoin: () => Promise<Ack<{ state: PartyState }>>) {
   const [state, setState] = useState<PartyState | null>(null);
@@ -31,7 +32,7 @@ export function useParty(rejoin: () => Promise<Ack<{ state: PartyState }>>) {
       const res = await rejoinRef.current();
       if (!alive) return;
       if (res.ok) apply(res.state);
-      else if (res.error === 'INVALID' && socket.connected) retry = setTimeout(join, RETRY_MS);
+      else if (RETRY_MS[res.error] && socket.connected) retry = setTimeout(join, RETRY_MS[res.error]);
     };
     const onConnect = () => { setConnected(true); void join(); };
     const onDisconnect = () => { setConnected(false); clearTimeout(retry); };
