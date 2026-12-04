@@ -4,6 +4,7 @@ import { clientIp } from '../clientIp.js';
 import type { PartyStore } from '../party/store.js';
 import type { RateLimiter } from '../rateLimit.js';
 import { parseVideoId } from '../search/parse.js';
+import { suggest } from '../search/suggest.js';
 import { SearchError, type SearchErrorCode, type SearchProvider } from '../search/types.js';
 
 const MAX_QUERY = 500;
@@ -17,10 +18,12 @@ export interface RouteDeps {
   searchLimiter: RateLimiter;
   /** Counts searches per IP. */
   searchIpLimiter: RateLimiter;
+  /** Counts suggestion requests per party token. */
+  suggestLimiter: RateLimiter;
 }
 
 export function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
-  const { store, provider, now, searchLimiter, searchIpLimiter } = deps;
+  const { store, provider, now, searchLimiter, searchIpLimiter, suggestLimiter } = deps;
 
   const isMember = (code: unknown, token: unknown): token is string => {
     if (typeof code !== 'string' || typeof token !== 'string') return false;
@@ -41,6 +44,25 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
   };
 
   app.get('/healthz', async () => 'ok');
+
+  app.get('/api/suggestions', async (request, reply) => {
+    const token = request.headers['x-token'];
+    const code = request.headers['x-party-code'];
+    if (!isMember(code, token)) return reply.code(401).send({ error: 'FORBIDDEN' });
+    const party = store.findByCode(code as string)!;
+    const songs = [...(party.nowPlaying ? [party.nowPlaying] : []), ...party.queue, ...party.history];
+    const { item } = request.query as { item?: unknown };
+    const seed = songs.find((s) => s.id === item);
+    if (!seed) return reply.code(404).send({ error: 'NOT_FOUND' });
+    if (!suggestLimiter.check(token, now())) return reply.code(429).send({ error: 'RATE_LIMITED' });
+    try {
+      return await suggest(provider, seed, songs);
+    } catch (err) {
+      const failure: SearchErrorCode = err instanceof SearchError ? err.code : 'UPSTREAM';
+      if (failure === 'UPSTREAM') console.error('suggestions failed', err);
+      return reply.code(STATUS[failure]).send({ error: failure });
+    }
+  });
 
   app.get('/api/search', async (request, reply) => {
     const token = request.headers['x-token'];

@@ -49,7 +49,7 @@ describe('Guest', () => {
     screen.getByLabelText('Search songs');
     screen.getByRole('button', { name: 'Remove Song 2' });
     expect(screen.queryByRole('button', { name: 'Remove Song 3' })).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Move up Song 3' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play next: Song 3' })); });
     expect(emitAck).toHaveBeenLastCalledWith(EV.move, { itemId: 'item3', toIndex: 0 });
   });
 

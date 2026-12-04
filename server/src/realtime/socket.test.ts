@@ -68,6 +68,9 @@ function nextState(s: Socket, match: (st: PartyState) => boolean = () => true, m
   });
 }
 
+/** The payload naming whatever the latest broadcast says is playing. */
+const current = () => ({ itemId: received.at(-1)?.nowPlaying?.id ?? 'none' });
+
 async function createParty(): Promise<{ code: string; hostToken: string }> {
   const res = await fetch(`${url}/api/parties`, { method: 'POST' });
   return (await res.json()) as { code: string; hostToken: string };
@@ -122,7 +125,7 @@ describe('socket commands', () => {
     const again = await client();
     const joined = ok(await emitAck<{ state: PartyState }>(again, EV.hostJoin, party));
     expect(joined.state.nowPlaying?.videoId).toBe(vid(1));
-    ok(await emitAck(again, EV.skip));
+    ok(await emitAck(again, EV.skip, { itemId: joined.state.nowPlaying!.id }));
   });
 
   test('wrong host token is FORBIDDEN', async () => {
@@ -141,13 +144,31 @@ describe('socket commands', () => {
     }
   });
 
-  test('guest cannot skip or use other host commands', async () => {
+  test('guests can skip, go back and replay; a double skip removes only one song', async () => {
+    const { party, host } = await setup();
+    const g = await guest(party.code);
+    for (const n of [1, 2, 3]) ok(await emitAck(host, EV.add, { videoId: vid(n) }));
+    const current = () => built.store.findByCode(party.code)!.nowPlaying!;
+    const first = current().id;
+    ok(await emitAck(g.socket, EV.skip, { itemId: first }));
+    expect(await emitAck(g.socket, EV.skip, { itemId: first })).toEqual({ ok: false, error: 'NOT_FOUND' });
+    expect(current().videoId).toBe(vid(2));
+    ok(await emitAck(g.socket, EV.restart, { itemId: current().id }));
+    ok(await emitAck(g.socket, EV.previous, { itemId: current().id }));
+    expect(current().videoId).toBe(vid(1));
+    ok(await emitAck(g.socket, EV.skip, { itemId: current().id }));
+    const played = built.store.findByCode(party.code)!.history[0];
+    ok(await emitAck(g.socket, EV.replay, { itemId: played.id }));
+    expect(built.store.findByCode(party.code)!.queue[0].videoId).toBe(played.videoId);
+  });
+
+  test('guest cannot use host commands', async () => {
     const { party, host } = await setup();
     const g = await guest(party.code);
     ok(await emitAck(host, EV.add, { videoId: vid(1) }));
     const itemId = g.state.nowPlaying?.id ?? 'x';
     for (const [ev, payload] of [
-      [EV.skip, {}], [EV.trackEnded, { itemId }], [EV.trackError, { itemId, code: 150 }],
+      [EV.trackEnded, { itemId }], [EV.trackError, { itemId, code: 150 }],
       [EV.playback, { state: 'paused', positionSec: 1 }], [EV.rotateCode, {}], [EV.endParty, {}],
     ] as const) {
       expect(await emitAck(g.socket, ev, payload)).toEqual({ ok: false, error: 'FORBIDDEN' });
@@ -177,9 +198,9 @@ describe('socket commands', () => {
     ok(await emitAck(host, EV.trackError, { itemId: secondId, code: 150 }));
     expect((await third).history[0]).toMatchObject({ id: secondId, failed: true });
     const idle = nextState(host, (s) => s.nowPlaying === null);
-    ok(await emitAck(host, EV.skip));
+    ok(await emitAck(host, EV.skip, current()));
     expect((await idle).playback.state).toBe('idle');
-    expect(await emitAck(host, EV.skip)).toEqual({ ok: false, error: 'NOT_FOUND' });
+    expect(await emitAck(host, EV.skip, current())).toEqual({ ok: false, error: 'NOT_FOUND' });
   });
 
   test('unresolvable video is VIDEO_UNAVAILABLE', async () => {
@@ -291,7 +312,7 @@ describe('socket commands', () => {
     const g = await guest(party.code);
     ok(await emitAck(g.socket, EV.add, { videoId: vid(1) }));
     ok(await emitAck(g.socket, EV.add, { videoId: vid(2) }));
-    ok(await emitAck(host, EV.skip));
+    ok(await emitAck(host, EV.skip, current()));
     await new Promise((r) => setTimeout(r, 50));
     expect(received.length).toBeGreaterThan(0);
     for (const st of [...received, g.state]) {

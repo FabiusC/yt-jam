@@ -24,6 +24,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const searchLimiter = new RateLimiter(10, 60_000);
   // Per address: tokens are free to mint, so the per-token limit alone protects nothing.
   const searchIpLimiter = new RateLimiter(30, 60_000);
+  const suggestLimiter = new RateLimiter(60, 60_000);
   const createLimiter = new RateLimiter(10, 10 * 60_000);
   const lookupLimiter = new RateLimiter(20, 60_000);
 
@@ -41,7 +42,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     const party = store.create(now());
     return { code: party.code, hostToken: party.hostToken };
   });
-  registerRoutes(app, { store, provider: opts.provider, now, searchLimiter, searchIpLimiter });
+  registerRoutes(app, { store, provider: opts.provider, now, searchLimiter, searchIpLimiter, suggestLimiter });
 
   if (opts.clientDir) {
     await app.register(fastifyStatic, { root: opts.clientDir });
@@ -58,6 +59,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     searchLimiter.prune(now());
     searchIpLimiter.prune(now());
     createLimiter.prune(now());
+    suggestLimiter.prune(now());
     lookupLimiter.prune(now());
   }, SWEEP_EVERY_MS);
   sweeper.unref();

@@ -93,7 +93,8 @@ authoritative server makes concurrent reordering simple.
 | Play next (insert at position 0 of upcoming) | ✅ unlimited | ✅ |
 | Move any song up/down / drag to position | ✅ (my call: "move the queue as they want" = any song) | ✅ |
 | Remove a song | own songs only (my call) | ✅ any |
-| Play/pause, skip, seek, volume | ❌ | ✅ |
+| Skip, restart, previous song; replay a played song next | ✅ (added later at the user's request) | ✅ |
+| Play/pause, seek, volume | ❌ | ✅ |
 | Rotate code, end party | ❌ | ✅ |
 
 ### Data model (server, in memory)

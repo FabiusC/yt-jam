@@ -7,8 +7,12 @@ export type ErrorCode =
 
 export type Ack<T = {}> = ({ ok: true } & T) | { ok: false; error: ErrorCode };
 
+/** Which sort of upload a video looks like: the plain song, or a video clip. */
+export type VideoKind = 'album' | 'audio' | 'lyrics' | 'video' | 'other';
+
 export interface VideoInfo {
   videoId: string; title: string; channel: string; durationSec: number; thumbnail: string;
+  kind?: VideoKind;
 }
 export interface QueueItem extends VideoInfo {
   id: string; addedById: string; addedByName: string; addedAt: number; failed?: boolean;
@@ -35,6 +39,9 @@ export const MoveCmd = z.object({ itemId, toIndex: z.number().int().min(0) });
 export type MoveCmd = z.infer<typeof MoveCmd>;
 export const ItemCmd = z.object({ itemId });
 export type ItemCmd = z.infer<typeof ItemCmd>;
+/** `null` means nothing is playing. */
+export const PreviousCmd = z.object({ itemId: itemId.nullable() });
+export type PreviousCmd = z.infer<typeof PreviousCmd>;
 export const TrackErrorCmd = z.object({ itemId, code: z.number().int() });
 export type TrackErrorCmd = z.infer<typeof TrackErrorCmd>;
 export const PlaybackCmd = z.object({ state: z.enum(['playing', 'paused']), positionSec: z.number().min(0) });
@@ -42,6 +49,6 @@ export type PlaybackCmd = z.infer<typeof PlaybackCmd>;
 
 export const EV = {
   join: 'join', hostJoin: 'hostJoin', add: 'add', playNext: 'playNext', move: 'move', remove: 'remove',
-  skip: 'skip', trackEnded: 'trackEnded', trackError: 'trackError', playback: 'playback',
+  skip: 'skip', restart: 'restart', previous: 'previous', replay: 'replay', trackEnded: 'trackEnded', trackError: 'trackError', playback: 'playback',
   rotateCode: 'rotateCode', endParty: 'endParty', state: 'state', partyEnded: 'partyEnded',
 } as const;

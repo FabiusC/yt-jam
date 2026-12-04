@@ -13,6 +13,7 @@ export function useQueueActions(notify: (text: string) => void) {
     run,
     onMove: (itemId: string, toIndex: number) => void run(EV.move, { itemId, toIndex }),
     onRemove: (itemId: string) => void run(EV.remove, { itemId }),
+    onReplay: (itemId: string) => void run(EV.replay, { itemId }),
     // SearchPanel reports the outcome of these itself.
     add: (v: VideoInfo) => emitAck(EV.add, { videoId: v.videoId }),
     playNext: (v: VideoInfo) => emitAck(EV.playNext, { videoId: v.videoId }),

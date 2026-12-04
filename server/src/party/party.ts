@@ -20,7 +20,7 @@ export interface Party {
 
 export type OpResult = { ok: true } | { ok: false; error: ErrorCode };
 
-const HISTORY_LIMIT = 50;
+const HISTORY_LIMIT = 200;
 
 function touch(p: Party, now: number): void {
   p.version += 1;
@@ -34,6 +34,7 @@ function makeItem(v: VideoInfo, actor: Actor, now: number): QueueItem {
     channel: v.channel,
     durationSec: v.durationSec,
     thumbnail: v.thumbnail,
+    kind: v.kind,
     id: randomUUID(),
     addedById: actor.kind === 'host' ? 'host' : actor.guest.id,
     addedByName: actor.kind === 'host' ? 'Host' : actor.guest.name,
@@ -91,6 +92,33 @@ export function advance(p: Party, endedItemId: string, now: number, opts: { fail
   p.history.length = Math.min(p.history.length, HISTORY_LIMIT);
   start(p, p.queue.shift() ?? null, now);
   touch(p, now);
+  return { ok: true };
+}
+
+/** Starts the current song from the top. It gets a new id, so the player reloads and stale commands miss. */
+export function restart(p: Party, itemId: string, now: number): OpResult {
+  if (p.nowPlaying?.id !== itemId) return { ok: false, error: 'NOT_FOUND' };
+  start(p, { ...p.nowPlaying, id: randomUUID() }, now);
+  touch(p, now);
+  return { ok: true };
+}
+
+/** Goes back to the last song that played; the interrupted one is up next. */
+export function previous(p: Party, currentId: string | null, now: number): OpResult {
+  const index = p.history.findIndex((i) => !i.failed);
+  if ((p.nowPlaying?.id ?? null) !== currentId || index < 0) return { ok: false, error: 'NOT_FOUND' };
+  const [item] = p.history.splice(index, 1);
+  if (p.nowPlaying) p.queue.unshift(p.nowPlaying);
+  start(p, { ...item, id: randomUUID() }, now);
+  touch(p, now);
+  return { ok: true };
+}
+
+/** Queues a played song to be next. */
+export function replay(p: Party, historyId: string, actor: Actor, now: number): OpResult {
+  const item = p.history.find((i) => i.id === historyId);
+  if (!item) return { ok: false, error: 'NOT_FOUND' };
+  playNext(p, item, actor, now);
   return { ok: true };
 }
 

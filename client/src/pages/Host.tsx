@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { EV, type ErrorCode, type PartyState } from '@yt-jam/shared';
+import Icon from '../components/Icon';
+import Jukebox from '../components/Jukebox';
 import JoinQr from '../components/JoinQr';
 import NowPlaying from '../components/NowPlaying';
-import QueueList from '../components/QueueList';
-import SearchPanel from '../components/SearchPanel';
+import Transport from '../components/Transport';
 import { useFollowCode } from '../hooks/useFollowCode';
 import { useParty } from '../hooks/useParty';
 import { useQueueActions } from '../hooks/useQueueActions';
@@ -188,20 +189,24 @@ function Stage({ state, connected, token, rateLimited }: { state: PartyState | n
             aria-label="Play or pause"
             disabled={!player || !state?.nowPlaying}
             onClick={() => (playingRef.current ? player?.pause() : player?.play())}
-          >⏯</button>
-          <button disabled={!state?.nowPlaying} onClick={() => void actions.run(EV.skip)}><span aria-hidden="true">⏭ </span>Skip</button>
+          ><Icon name="playPause" /></button>
+          <Transport nowPlaying={state?.nowPlaying ?? null} history={state?.history ?? []} run={(event, payload) => void actions.run(event, payload)} />
           <button onClick={() => void rotate()}>New code</button>
           <button onClick={end}>End party</button>
         </div>
-        {state && <JoinQr code={state.code} />}
       </div>
       {state && (
         <div className="host-side">
-          <SearchPanel authHeaders={{ 'x-party-code': state.code, 'x-token': token }} onAdd={actions.add} onPlayNext={actions.playNext} />
-          <p role="status" className={toast ? 'toast' : 'toast hidden'}>{toast}</p>
-          <h2>Up next</h2>
-          <QueueList items={state.queue} myId="host" canRemoveAll onMove={actions.onMove} onRemove={actions.onRemove} />
-          {failed.map((i) => <p key={i.id} className="muted small">Couldn't play: {i.title}</p>)}
+          <JoinQr code={state.code} />
+          <Jukebox
+            state={state}
+            myId="host"
+            canRemoveAll
+            authHeaders={{ 'x-party-code': state.code, 'x-token': token }}
+            actions={actions}
+            notice={toast}
+            footer={failed.map((i) => <p key={i.id} className="muted small pad">Couldn't play: {i.title}</p>)}
+          />
         </div>
       )}
     </main>

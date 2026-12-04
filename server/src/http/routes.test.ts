@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { buildApp } from '../app.js';
+import { addSong } from '../party/party.js';
 import { FakeProvider } from '../search/fake.js';
 import { SearchError, type SearchProvider } from '../search/types.js';
 
@@ -109,5 +110,20 @@ describe('routes', () => {
     expect((await search('daft', { 'x-party-code': code, 'x-token': 'other' })).statusCode).toBe(200);
     clock += 60_000;
     expect((await search('daft')).statusCode).toBe(200);
+  });
+});
+
+describe('suggestions', () => {
+  test('members get songs by the artist of a song in their party', async () => {
+    const { code, headers } = await setup();
+    const get = (item: string, h: Record<string, string> = headers) =>
+      built.app.inject({ method: 'GET', url: `/api/suggestions?item=${item}`, headers: h });
+    expect((await get('x', {})).statusCode).toBe(401);
+    expect((await get('unknown')).statusCode).toBe(404);
+    const party = built.store.findByCode(code)!;
+    const added = addSong(party, await new FakeProvider().getVideo('dQw4w9WgXcQ'), { kind: 'host' }, 1000);
+    const res = await get(added.id);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()[0]).toMatchObject({ title: 'Fake hit #1' });
   });
 });

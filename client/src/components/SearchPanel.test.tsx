@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Ack } from '@yt-jam/shared';
 import { video } from '../test-utils';
 import SearchPanel from './SearchPanel';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const headers = { 'x-party-code': 'ABCDEF', 'x-token': 't' };
 const respond = (status: number, body: unknown) => {
@@ -40,15 +40,17 @@ describe('SearchPanel', () => {
     await screen.findByText('Slow down a bit — try again in a minute.');
   });
 
-  test('typing does not fetch until submit', async () => {
+  test('typing alone never searches; Enter does', async () => {
+    vi.useFakeTimers();
     const fetchMock = respond(200, [video(1)]);
     setup();
     fireEvent.change(screen.getByLabelText('Search songs'), { target: { value: 'daft punk' } });
-    expect(fetchMock).not.toHaveBeenCalled();
-    fireEvent.submit(screen.getByRole('search'));
-    await screen.findByText('Song 1');
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(fetchMock).not.toHaveBeenCalled(); // no quota spent until the guest asks
+    await act(async () => { fireEvent.submit(screen.getByRole('search')); });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith('/api/search?q=daft%20punk', { headers });
+    screen.getByText('Song 1');
   });
 
   test('Add and Play next send the video and confirm', async () => {

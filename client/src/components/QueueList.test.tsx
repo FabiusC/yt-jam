@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { item } from '../test-utils';
-import QueueList from './QueueList';
+import QueueList, { dropIndex } from './QueueList';
 
 afterEach(cleanup);
 
@@ -17,11 +17,23 @@ function setup(props: Partial<Parameters<typeof QueueList>[0]> = {}) {
 }
 
 describe('QueueList', () => {
-  test('▲ disabled on first row', () => {
+  test('each row has a drag handle instead of up/down buttons', () => {
     setup();
-    expect(button('Move up Song 1').disabled).toBe(true);
-    expect(button('Move up Song 2').disabled).toBe(false);
-    expect(button('Move down Song 3').disabled).toBe(true);
+    button('Drag to reorder Song 1');
+    button('Drag to reorder Song 3');
+    expect(screen.queryByRole('button', { name: /Move (up|down)/ })).toBeNull();
+  });
+
+  test('dropping a song on another gives it that position', () => {
+    expect(dropIndex(items, 'item3', 'item1')).toBe(0);
+    expect(dropIndex(items, 'item1', 'item3')).toBe(2);
+    expect(dropIndex(items, 'item2', 'item2')).toBeNull();
+    expect(dropIndex(items, 'item2', null)).toBeNull();
+  });
+
+  test('video clips are labelled in the queue', () => {
+    setup({ items: [{ ...item(1), kind: 'video' }, { ...item(2), kind: 'album' }] });
+    expect(screen.getAllByText(/Video clip/)).toHaveLength(1);
   });
 
   test('Play next sends a queued song to the front', () => {
@@ -29,14 +41,6 @@ describe('QueueList', () => {
     expect(button('Play next: Song 1').disabled).toBe(true);
     fireEvent.click(button('Play next: Song 3'));
     expect(onMove).toHaveBeenCalledWith('item3', 0);
-  });
-
-  test('clicking ▼ on row 0 calls onMove(id0, 1)', () => {
-    const { onMove } = setup();
-    fireEvent.click(button('Move down Song 1'));
-    expect(onMove).toHaveBeenCalledWith('item1', 1);
-    fireEvent.click(button('Move up Song 3'));
-    expect(onMove).toHaveBeenLastCalledWith('item3', 1);
   });
 
   test('remove shown only for own items when canRemoveAll=false', () => {

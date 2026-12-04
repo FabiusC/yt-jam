@@ -42,8 +42,9 @@ test('play next jumps the queue', async ({ page, browser, baseURL }) => {
   for (const title of ['daft #1', 'daft #2', 'daft #3']) {
     await result(guest, title).getByRole('button', { name: 'Add', exact: true }).click();
   }
-  await expect(guest.getByTestId('queue-item')).toHaveCount(2);
+  await expect(page.getByTestId('queue-item')).toHaveCount(2);
   await result(guest, 'daft #4').getByRole('button', { name: 'Play next' }).click();
+  await guest.getByRole('button', { name: 'Close results' }).click();
   await expect(guest.getByTestId('queue-title')).toHaveText(['daft #4', 'daft #2', 'daft #3']);
   await guest.context().close();
 });
@@ -54,7 +55,7 @@ test('track advances when it ends', async ({ page, browser, baseURL }) => {
   for (const title of ['daft #1', 'daft #2']) {
     await result(guest, title).getByRole('button', { name: 'Add', exact: true }).click();
   }
-  await expect(guest.getByTestId('queue-item')).toHaveCount(1);
+  await expect(page.getByTestId('queue-item')).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Start party' }).click();
   await expect(page.getByTestId('now-playing-title')).toHaveText('daft #1');

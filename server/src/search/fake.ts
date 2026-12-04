@@ -23,6 +23,18 @@ export class FakeProvider implements SearchProvider {
     });
   }
 
+  officialChannel(): string {
+    return 'UCfake';
+  }
+
+  async popular(channelIds: string[]): Promise<VideoInfo[][]> {
+    return channelIds.map(() => [1, 2, 3, 4, 5, 6].map((n) => {
+      const video = fakeVideo(`hit${n}`.padEnd(11, 'x'), `Fake hit #${n}`);
+      this.seen.set(video.videoId, video);
+      return video;
+    }));
+  }
+
   async getVideo(videoId: string): Promise<VideoInfo> {
     if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) throw new SearchError('VIDEO_UNAVAILABLE');
     return this.seen.get(videoId) ?? fakeVideo(videoId, `Fake video ${videoId}`);

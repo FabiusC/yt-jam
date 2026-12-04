@@ -11,6 +11,8 @@ export class CachedProvider implements SearchProvider {
   private readonly videos = new Map<string, Entry<VideoInfo>>();
 
   private readonly unavailable = new Map<string, Entry<true>>();
+  /** Holds the request itself, so guests asking at the same moment share it. */
+  private readonly lists = new Map<string, Entry<Promise<VideoInfo[]>>>();
 
   constructor(
     private readonly inner: SearchProvider,
@@ -44,6 +46,28 @@ export class CachedProvider implements SearchProvider {
     }
     this.write(this.videos, videoId, video);
     return video;
+  }
+
+  officialChannel(v: { title: string; channel: string }): string | undefined {
+    return this.inner.officialChannel?.(v);
+  }
+
+  async popular(channelIds: string[]): Promise<VideoInfo[][]> {
+    const missing = channelIds.filter((id) => !this.read(this.lists, id));
+    if (missing.length) {
+      const request = this.inner.popular?.(missing) ?? Promise.resolve(missing.map(() => []));
+      missing.forEach((id, i) => {
+        const list = request.then((all) => {
+          const videos = all[i] ?? [];
+          // Adding a suggestion then needs no second upstream call.
+          for (const video of videos) this.write(this.videos, video.videoId, video);
+          return videos;
+        });
+        this.write(this.lists, id, list);
+        list.catch(() => this.lists.delete(id));
+      });
+    }
+    return Promise.all(channelIds.map((id) => this.read(this.lists, id)!));
   }
 
   private read<T>(map: Map<string, Entry<T>>, key: string): T | undefined {

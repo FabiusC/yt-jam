@@ -1,3 +1,4 @@
+import { PartyStore } from './store.js';
 import { describe, expect, test } from 'vitest';
 import type { VideoInfo } from '@yt-jam/shared';
 import { addSong, advance, moveItem, playNext, removeItem, setPlayback, toState, type Actor, type Guest, type Party } from './party.js';
@@ -140,12 +141,12 @@ describe('party operations', () => {
     expect(p.lastActivity).toBe(4);
   });
 
-  test('history capped at 50', () => {
+  test('history capped at 200', () => {
     const p = mkParty();
-    for (let n = 0; n < 60; n++) addSong(p, vid(n), host, 1);
+    for (let n = 0; n < 210; n++) addSong(p, vid(n), host, 1);
     while (p.nowPlaying) advance(p, p.nowPlaying.id, 2);
-    expect(p.history.length).toBe(50);
-    expect(p.history[0].videoId).toBe(vid(59).videoId);
+    expect(p.history.length).toBe(200);
+    expect(p.history[0].videoId).toBe(vid(209).videoId);
   });
 
   test('toState never contains tokens', () => {
@@ -158,4 +159,10 @@ describe('party operations', () => {
     const json = JSON.stringify(state);
     for (const secret of [p.hostToken, ana.token, bo.token]) expect(json).not.toContain(secret);
   });
+});
+
+test('a queued song remembers whether it is a video clip', () => {
+  const p = new PartyStore().create(0);
+  const item = addSong(p, { videoId: 'aaaaaaaaaaa', title: 't', channel: 'c', durationSec: 1, thumbnail: '', kind: 'video' }, { kind: 'host' }, 0);
+  expect(item.kind).toBe('video');
 });

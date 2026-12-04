@@ -56,3 +56,24 @@ describe('CachedProvider', () => {
     expect(await c.search('x')).toHaveLength(1);
   });
 });
+
+describe('CachedProvider popular songs', () => {
+  test('asks only for channels it does not have, even while a request is in flight', async () => {
+    const popular = vi.fn(async (ids: string[]) => ids.map((id) => [info(id)]));
+    const c = new CachedProvider({ ...inner(), popular });
+    const [one, two] = await Promise.all([c.popular(['UCa']), c.popular(['UCa', 'UCb'])]);
+    expect(popular.mock.calls).toEqual([[['UCa']], [['UCb']]]);
+    expect(two.map((l) => l[0].videoId)).toEqual(['UCa', 'UCb']);
+    expect(one).toHaveLength(1);
+    // A suggested video can be added without another lookup.
+    expect((await c.getVideo('UCb')).videoId).toBe('UCb');
+  });
+
+  test('a failed request is tried again next time', async () => {
+    const popular = vi.fn(async (ids: string[]) => ids.map(() => [] as VideoInfo[]));
+    popular.mockRejectedValueOnce(new SearchError('UPSTREAM'));
+    const c = new CachedProvider({ ...inner(), popular });
+    await expect(c.popular(['UCa'])).rejects.toMatchObject({ code: 'UPSTREAM' });
+    expect(await c.popular(['UCa'])).toEqual([[]]);
+  });
+});

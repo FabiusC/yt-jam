@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 import type { z } from 'zod';
 import {
-  EV, HostJoinCmd, ItemCmd, JoinCmd, MoveCmd, PlaybackCmd, TrackErrorCmd, VideoCmd,
+  EV, HostJoinCmd, ItemCmd, JoinCmd, MoveCmd, PlaybackCmd, PreviousCmd, TrackErrorCmd, VideoCmd,
   type Ack, type ErrorCode, type VideoInfo,
 } from '@yt-jam/shared';
 import { clientIp } from '../clientIp.js';
 import { generateToken } from '../party/codes.js';
 import {
-  addSong, advance, moveItem, playNext, removeItem, setPlayback, toState,
+  addSong, advance, moveItem, playNext, previous, removeItem, replay, restart, setPlayback, toState,
   type Actor, type Guest, type OpResult, type Party,
 } from '../party/party.js';
 import type { PartyStore } from '../party/store.js';
@@ -163,8 +163,17 @@ export function registerSocketHandlers(io: Server, deps: SocketDeps): void {
     command(EV.remove, { schema: ItemCmd }, ({ party, actor }, { itemId }) =>
       result(removeItem(party, itemId, actor, now())));
 
-    command(EV.skip, { hostOnly: true }, ({ party }) =>
-      party.nowPlaying ? result(advance(party, party.nowPlaying.id, now())) : fail('NOT_FOUND'));
+    command(EV.skip, { schema: ItemCmd }, ({ party }, { itemId }) =>
+      result(advance(party, itemId, now())));
+
+    command(EV.restart, { schema: ItemCmd }, ({ party }, { itemId }) =>
+      result(restart(party, itemId, now())));
+
+    command(EV.previous, { schema: PreviousCmd }, ({ party }, { itemId }) =>
+      result(previous(party, itemId, now())));
+
+    command(EV.replay, { schema: ItemCmd }, ({ party, actor }, { itemId }) =>
+      party.queue.length >= MAX_QUEUE ? fail('QUEUE_FULL') : result(replay(party, itemId, actor, now())));
 
     command(EV.trackEnded, { hostOnly: true, schema: ItemCmd }, ({ party }, { itemId }) =>
       result(advance(party, itemId, now())));
