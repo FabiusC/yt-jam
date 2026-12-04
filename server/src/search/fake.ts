@@ -23,7 +23,7 @@ export class FakeProvider implements SearchProvider {
     });
   }
 
-  officialChannel(): string {
+  async findChannel(): Promise<string> {
     return 'UCfake';
   }
 

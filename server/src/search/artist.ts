@@ -21,15 +21,22 @@ export function artistKey({ title, channel }: Upload): string | undefined {
 /** An artist's own channel that can list songs. "Topic" channels cannot. */
 export const isOfficialChannel = (v: Upload) => !TOPIC.test(v.channel) && artistKey(v) !== undefined;
 
-/** Names under which the official channel behind this upload may be known, best guess first. */
-export function artistCandidates(v: Upload): string[] {
-  const names = [artistKey(v), normalizeName(v.channel), normalizeName(titlePrefix(v.title) ?? '')];
+/** Artists named by an upload itself, best guess first: its own, or the "Artist - " in front of the title. */
+export function artistNames(v: Upload): string[] {
+  const names = [artistKey(v), normalizeName(titlePrefix(v.title) ?? '')];
   return names.filter((n): n is string => !!n);
+}
+
+/** Artists credited in the description YouTube writes for "Topic" tracks: "Title \u00b7 Artist \u00b7 Artist". */
+export function creditedArtists(description: string): string[] {
+  if (!description.startsWith('Provided to YouTube by')) return [];
+  const line = description.split('\n').find((l, i) => i > 0 && l.includes(' \u00b7 '));
+  return (line?.split(' \u00b7 ').slice(1) ?? []).map(normalizeName).filter(Boolean);
 }
 
 /** Two uploads of the same song usually share this. */
 export function songKey(title: string): string {
-  const bare = title.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
+  const bare = title.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/^.* - \d+ - /, ''); // "Album - 18 - Song"
   const at = bare.indexOf(' - ');
   return normalizeName(at < 0 ? bare : bare.slice(at + 3));
 }

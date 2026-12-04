@@ -1,5 +1,5 @@
 import type { VideoInfo } from '@yt-jam/shared';
-import { artistCandidates, artistKey, isOfficialChannel } from './artist.js';
+import { artistKey, artistNames, creditedArtists, isOfficialChannel, normalizeName } from './artist.js';
 import { classify, songsFirst } from './classify.js';
 import { parseIsoDuration } from './parse.js';
 import { SearchError, type SearchProvider } from './types.js';
@@ -8,21 +8,27 @@ const API = 'https://www.googleapis.com/youtube/v3';
 const TIMEOUT_MS = 8000;
 const POPULAR_PER_CHANNEL = '15';
 const IDS_PER_CALL = 50;
+const MIN_SUBSCRIBERS = 1000; // a smaller account holding an artist's handle is probably not the artist
 
 interface SearchResponse { items?: { id?: { videoId?: string } }[] }
 interface VideoResource {
   id: string;
-  snippet: { title: string; channelTitle: string; channelId?: string; thumbnails: { medium?: { url: string } } };
+  snippet: { title: string; channelTitle: string; channelId?: string; description?: string; thumbnails: { medium?: { url: string } } };
   contentDetails: { duration?: string };
   status: { embeddable?: boolean };
 }
 interface VideosResponse { items?: VideoResource[] }
 interface ErrorResponse { error?: { errors?: { reason?: string }[] } }
 
+const uploadKey = (v: { title: string; channel: string }) => `${v.channel}\n${v.title}`;
+
 /** YouTube Data API v3. Error messages never include the request URL, which carries the key. */
 export class YouTubeProvider implements SearchProvider {
-  /** Official artist channels seen in any lookup, by artist name. */
-  private readonly channels = new Map<string, string>();
+  // Learned from every video looked up. Channels are keyed by artist or channel name.
+  private readonly official = new Map<string, string>();
+  private readonly uploaders = new Map<string, string>();
+  private readonly credits = new Map<string /* upload */, string[]>();
+  private readonly handles = new Map<string, Promise<string | undefined>>();
 
   constructor(private readonly apiKey: string, private readonly fetchFn: typeof fetch = fetch) {}
 
@@ -40,12 +46,44 @@ export class YouTubeProvider implements SearchProvider {
     return video;
   }
 
-  officialChannel(v: { title: string; channel: string }): string | undefined {
-    for (const name of artistCandidates(v)) {
-      const id = this.channels.get(name);
+  async findChannel(v: { title: string; channel: string }): Promise<string | undefined> {
+    const names = [...new Set([...artistNames(v), ...(this.credits.get(uploadKey(v)) ?? [])])];
+    for (const name of names) {
+      const seen = this.official.get(name) ?? this.uploaders.get(name);
+      if (seen) return seen;
+    }
+    for (const name of names) {
+      const id = await this.byHandle(name);
       if (id) return id;
     }
-    return undefined;
+    // Nobody to credit: more from whoever uploaded it. "Topic" channels have nothing to list.
+    return this.uploaders.get(normalizeName(v.channel));
+  }
+
+  /** The channel at "@name", if it goes by that name too. Costs one ordinary query per name. */
+  private byHandle(name: string): Promise<string | undefined> {
+    if (!/^[a-z0-9]{3,30}$/.test(name)) return Promise.resolve(undefined);
+    let found = this.handles.get(name);
+    if (!found) {
+      found = this.call<{ items?: { id: string; snippet: { title: string }; statistics?: { subscriberCount?: string } }[] }>(
+        'channels', { part: 'snippet,statistics', forHandle: `@${name}` },
+      ).then((res) => res.items?.find((c) =>
+        normalizeName(c.snippet.title) === name && Number(c.statistics?.subscriberCount ?? 0) >= MIN_SUBSCRIBERS)?.id);
+      this.handles.set(name, found);
+      found.catch(() => this.handles.delete(name));
+    }
+    return found;
+  }
+
+  private learn(upload: { title: string; channel: string }, channelId: string | undefined, description: string): void {
+    const topic = / - Topic$/.test(upload.channel);
+    if (topic) {
+      const credited = creditedArtists(description);
+      if (credited.length) this.credits.set(uploadKey(upload), credited);
+    } else if (channelId) {
+      this.uploaders.set(normalizeName(upload.channel), channelId);
+      if (isOfficialChannel(upload)) this.official.set(artistKey(upload)!, channelId);
+    }
   }
 
   async popular(channelIds: string[]): Promise<VideoInfo[][]> {
@@ -80,7 +118,7 @@ export class YouTubeProvider implements SearchProvider {
       const v = byId.get(id);
       if (!v || v.status.embeddable === false) return [];
       const upload = { title: v.snippet.title, channel: v.snippet.channelTitle };
-      if (v.snippet.channelId && isOfficialChannel(upload)) this.channels.set(artistKey(upload)!, v.snippet.channelId);
+      this.learn(upload, v.snippet.channelId, v.snippet.description ?? '');
       return [{
         videoId: v.id,
         title: v.snippet.title,

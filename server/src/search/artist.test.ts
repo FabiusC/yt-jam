@@ -28,5 +28,6 @@ describe('artist names', () => {
   test('uploads of one song share a song key', () => {
     expect(songKey('Sabrina Carpenter - Espresso (Official Video)')).toBe(songKey('Espresso'));
     expect(songKey('Espresso [Lyrics]')).toBe('espresso');
+    expect(songKey('Minecraft Volume Alpha - 18 - Sweden')).toBe(songKey('Sweden'));
   });
 });

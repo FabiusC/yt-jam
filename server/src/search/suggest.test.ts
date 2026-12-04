@@ -10,7 +10,7 @@ function provider(lists: Record<string, VideoInfo[]>) {
   const popular = vi.fn(async (ids: string[]) => ids.map((id) => lists[id] ?? []));
   const p: SearchProvider = {
     search: async () => [], getVideo: async () => { throw new Error('unused'); },
-    officialChannel: (x) => (lists[x.channel] ? x.channel : undefined),
+    findChannel: async (x) => (lists[x.channel] ? x.channel : undefined),
     popular,
   };
   return { p, popular };

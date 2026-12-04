@@ -48,8 +48,8 @@ export class CachedProvider implements SearchProvider {
     return video;
   }
 
-  officialChannel(v: { title: string; channel: string }): string | undefined {
-    return this.inner.officialChannel?.(v);
+  async findChannel(v: { title: string; channel: string }): Promise<string | undefined> {
+    return this.inner.findChannel?.(v);
   }
 
   async popular(channelIds: string[]): Promise<VideoInfo[][]> {

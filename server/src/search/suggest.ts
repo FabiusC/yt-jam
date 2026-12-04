@@ -8,7 +8,7 @@ const MAX_SEC = 600; // long mixes and concerts
 
 /** Popular songs by the artist of `seed` that the party does not have yet, video clips last. */
 export async function suggest(provider: SearchProvider, seed: VideoInfo, party: VideoInfo[]): Promise<VideoInfo[]> {
-  const channel = provider.officialChannel?.(seed);
+  const channel = await provider.findChannel?.(seed);
   if (!channel || !provider.popular) return [];
   const [found = []] = await provider.popular([channel]);
   const ids = new Set(party.map((v) => v.videoId));

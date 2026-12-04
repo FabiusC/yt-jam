@@ -3,8 +3,8 @@ import type { VideoInfo } from '@yt-jam/shared';
 export interface SearchProvider {
   search(q: string): Promise<VideoInfo[]>;
   getVideo(videoId: string): Promise<VideoInfo>;
-  /** The artist's own channel behind this upload, if one has been seen. Costs nothing. */
-  officialChannel?(v: { title: string; channel: string }): string | undefined;
+  /** The channel to suggest more songs from: the artist's own if it can be found, else the uploader's. */
+  findChannel?(v: { title: string; channel: string }): Promise<string | undefined>;
   /** The most popular uploads of each channel, in the order asked. */
   popular?(channelIds: string[]): Promise<VideoInfo[][]>;
 }
